@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simulador Casa Solar + Arduino</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<style>
+
+:root{
+    --sol-ouro:#ffd60a;
+    --sol-ambar:#ff9f1c;
+    --sol-brasa:#ff6b00;
+    --painel-azul:#1f6feb;
+    --painel-azul-claro:#5ec2ff;
+    --noite-fundo:#050c18;
+    --noite-fundo2:#0d1f38;
+    --vidro-borda:rgba(255,214,10,0.14);
+}
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+    font-family:'Manrope', Arial, Helvetica, sans-serif;
+}
+
+body{
+    background:
+    radial-gradient(ellipse 900px 500px at 82% -5%, rgba(255,180,40,0.16), transparent 60%),
+    radial-gradient(ellipse 700px 500px at -10% 15%, rgba(31,111,235,0.14), transparent 55%),
+    linear-gradient(to bottom,var(--noite-fundo) 0%,var(--noite-fundo2) 55%,#0a1830 100%);
+    background-attachment:fixed;
+    min-height:100vh;
+    color:white;
+    overflow-x:hidden;
+    position:relative;
+}
+
+/* textura de "célula fotovoltaica" no fundo inteiro da página */
+body::before{
+    content:"";
+    position:fixed;
+    inset:0;
+    pointer-events:none;
+    z-index:0;
+    opacity:0.35;
+    background-image:
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px, transparent 1px, transparent 64px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px, transparent 1px, transparent 64px);
+}
+
+.container{
+    width:95%;
+    max-width:1600px;
+    margin:auto;
+    padding:32px 25px 45px;
+    position:relative;
+    z-index:1;
+}
+
+h1{
+    text-align:center;
+    font-family:'Chakra Petch', sans-serif;
+    font-weight:700;
+    letter-spacing:0.5px;
+    color:#ffe066;
+    background:linear-gradient(100deg,#fff3c4 0%,#ffd60a 35%,#ff9f1c 65%,#ffd60a 100%);
+    -webkit-background-clip:text;
+    background-clip:text;
+    -webkit-text-fill-color:transparent;
+    font-size:clamp(34px,4vw,52px);
+    line-height:1.08;
+    margin-bottom:10px;
+    filter:drop-shadow(0 0 22px rgba(255,180,20,0.45));
+}
+
+.sub{
+    text-align:center;
+    color:#a9c7ff;
+    margin-bottom:34px;
+    font-size:17px;
+    letter-spacing:0.2px;
+}
+
+.simulador{
+    background:
+    linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.02)),
+    rgba(10,20,38,0.4);
+    border-radius:30px;
+    padding:38px;
+    border:1px solid var(--vidro-borda);
+    backdrop-filter:blur(14px);
+    box-shadow:
+    0 0 0 1px rgba(255,255,255,0.03) inset,
+    0 25px 60px rgba(0,0,0,0.55),
+    0 0 90px rgba(255,159,28,0.06);
+    position:relative;
+}
+
+/* ===== CIRCUITO ===== */
+
+.circuito{
+    position:relative;
+    height:520px;
+    display:flex;
+    justify-content:center;
+    align-items:flex-start;
+    gap:80px;
+    margin-bottom:10px;
+}
+
+/* ===== SOLAR ===== */
+
+.solar-area{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    width:260px;
+    margin-top:35px;
+    position:relative;
+}
+
+.sol-wrapper{
+    position:relative;
+    width:130px;
+    height:130px;
+    margin-bottom:70px;
+}
+
+.sol{
+    width:130px;
+    height:130px;
+    border-radius:50%;
+    background:radial-gradient(circle,#222,#000);
+    box-shadow:0 0 10px #000;
+    transition:0.4s;
+    position:relative;
+    z-index:2;
+    animation:respirarSol 4s ease-in-out infinite;
+}
+
+@keyframes respirarSol{
+    0%,100%{ filter:brightness(1); }
+    50%{ filter:brightness(1.08); }
+}
+
+.raio{
+    position:absolute;
+    width:10px;
+    height:35px;
+    background:#333;
+    left:60px;
+    top:-45px;
+    border-radius:20px;
+    transition:0.4s;
+}
+
+.r2{ transform:rotate(45deg); top:-25px; left:110px; }
+.r3{ transform:rotate(90deg); top:45px; left:140px; }
+.r4{ transform:rotate(135deg); top:110px; left:110px; }
+.r5{ transform:rotate(180deg); top:140px; left:60px; }
+.r6{ transform:rotate(225deg); top:110px; left:10px; }
+.r7{ transform:rotate(270deg); top:45px; left:-20px; }
+.r8{ transform:rotate(315deg); top:-25px; left:10px; }
+
+.nuvem{
+    position:absolute;
+    z-index:3;
+    top:20px;
+    left:-15px;
+    font-size:70px;
+    opacity:0;
+    transition:0.5s;
+    filter:drop-shadow(0 0 10px rgba(0,0,0,0.6));
+}
+
+.nuvem.ativa{
+    opacity:1;
+    top:10px;
+}
+
+.nuvem2{
+    left:45px;
+    top:45px;
+    font-size:55px;
+    transition-delay:0.05s;
+}
+
+/* ===== PAINEL ===== */
+
+.painel{
+    width:220px;
+    height:140px;
+
+    background:
+    repeating-linear-gradient(
+        to right,
+        #0d2847 0px,
+        #0d2847 28px,
+        #1a3f6e 28px,
+        #1a3f6e 30px,
+        #0d2847 30px,
+        #0d2847 32px
+    ),
+    repeating-linear-gradient(
+        to bottom,
+        rgba(0,0,0,0) 0px,
+        rgba(0,0,0,0) 30px,
+        rgba(0,0,0,0.35) 30px,
+        rgba(0,0,0,0.35) 32px
+    ),
+    linear-gradient(135deg,#134a82,#0a2444);
+
+    border:5px solid #cfe9ff;
+    border-radius:10px;
+    transform:skew(-8deg);
+    box-shadow:0 0 20px #59c2ff, inset 0 0 25px rgba(0,0,0,0.5);
+    position:relative;
+    transition:0.4s;
+}
+
+.painel::before{
+    content:"";
+    position:absolute;
+    inset:0;
+    border-radius:6px;
+    background:linear-gradient(115deg,rgba(255,255,255,0.35) 0%,rgba(255,255,255,0) 22%);
+    pointer-events:none;
+}
+
+.painel::after{
+    content:"";
+    position:absolute;
+    width:40px;
+    height:60px;
+    background:linear-gradient(#888,#555);
+    bottom:-60px;
+    left:85px;
+}
+
+/* ===== ARDUINO ===== */
+
+.arduino-area{
+    display:flex;
+    align-items:center;
+    padding-top:230px;
+}
+
+.arduino{
+    width:320px;
+    height:230px;
+    background:
+    radial-gradient(circle at 20% 15%, rgba(255,255,255,0.12), transparent 45%),
+    linear-gradient(160deg,#0f7a80,#0a565c 60%,#083f44);
+    border-radius:20px;
+    border:5px solid #06363a;
+    box-shadow:0 0 30px rgba(20,190,200,0.35), 0 15px 35px rgba(0,0,0,0.45);
+    position:relative;
+}
+
+.arduino h2{
+    text-align:center;
+    margin-top:14px;
+    font-size:24px;
+    color:#eafffd;
+    font-family:'Chakra Petch', sans-serif;
+    letter-spacing:3px;
+    text-shadow:0 0 12px rgba(120,255,240,0.4);
+}
+
+.chip{
+    width:130px;
+    height:70px;
+    background:#0a0f0d;
+    border-radius:10px;
+    position:absolute;
+    top:85px;
+    left:95px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-direction:column;
+    color:#ffd60a;
+    font-weight:bold;
+    font-family:'Chakra Petch', sans-serif;
+    box-shadow:0 0 15px rgba(255,214,10,0.35), inset 0 0 10px rgba(0,0,0,0.6);
+    border:1px solid rgba(255,214,10,0.25);
+}
+
+.chip span{
+    font-size:12px;
+    letter-spacing:1px;
+    color:#8fd8d0;
+}
+
+.chip strong{
+    font-size:21px;
+    margin-top:4px;
+}
+
+.porta{
+    width:20px;
+    height:10px;
+    background:#ddd;
+    position:absolute;
+    top:0;
+}
+
+.p1{ left:20px; }
+.p2{ left:50px; }
+.p3{ left:80px; }
+.p4{ left:110px; }
+.p5{ left:140px; }
+.p6{ left:170px; }
+.p7{ left:200px; }
+
+.indicadores{
+    position:absolute;
+    bottom:14px;
+    left:0;
+    width:100%;
+    display:flex;
+    justify-content:center;
+    gap:16px;
+}
+
+.indicador{
+    background:rgba(0,0,0,0.4);
+    border-radius:10px;
+    padding:6px 10px;
+    text-align:center;
+    font-size:12px;
+    font-family:'Chakra Petch', sans-serif;
+    letter-spacing:0.4px;
+    color:#cfe6ff;
+    min-width:110px;
+    border:2px solid rgba(255,255,255,0.15);
+    transition:0.35s;
+}
+
+.indicador .luz-status{
+    width:14px;
+    height:14px;
+    border-radius:50%;
+    margin:4px auto;
+    background:#333;
+    transition:0.35s;
+}
+
+.indicador.ligado{
+    border-color:#00ff88;
+}
+
+.indicador.ligado .luz-status{
+    background:#00ff88;
+    box-shadow:0 0 10px #00ff88;
+}
+
+.indicador.desligado .luz-status{
+    background:#552222;
+}
+
+/* ===== CASA / QUARTO ===== */
+
+.casa-area{
+    display:flex;
+    align-items:center;
+    padding-top:210px;
+}
+
+.quarto{
+    width:380px;
+    height:270px;
+    background:linear-gradient(to bottom,#2f3a58 0%,#1b2438 70%,#141c2c 100%);
+    border-radius:16px;
+    border:5px solid #2b2f3d;
+    position:relative;
+    overflow:hidden;
+    box-shadow:0 0 25px rgba(0,0,0,0.6), inset 0 0 40px rgba(0,0,0,0.3);
+}
+
+.quarto::before{
+    content:"";
+    position:absolute;
+    inset:0;
+    background:repeating-linear-gradient(90deg, rgba(255,255,255,0.02) 0px, rgba(255,255,255,0.02) 1px, transparent 1px, transparent 38px);
+    pointer-events:none;
+}
+
+.piso{
+    position:absolute;
+    bottom:0;
+    left:0;
+    width:100%;
+    height:35px;
+    background:repeating-linear-gradient(90deg,#4a3627 0px,#4a3627 60px,#43301f 60px,#43301f 62px);
+    border-top:3px solid #33251a;
+}
+
+.escuridao{
+    position:absolute;
+    inset:0;
+    background:#000;
+    opacity:0;
+    transition:0.6s;
+    z-index:5;
+    pointer-events:none;
+}
+
+/* fio da lampada */
+.fio-lampada{
+    position:absolute;
+    top:0;
+    left:50%;
+    width:3px;
+    height:34px;
+    background:#555;
+    transform:translateX(-50%);
+}
+
+.lampada{
+    position:absolute;
+    top:34px;
+    left:50%;
+    transform:translateX(-50%);
+    width:34px;
+    height:34px;
+    border-radius:50%;
+    background:#2a2a2a;
+    transition:0.4s;
+}
+
+.lampada.on{
+    background:radial-gradient(circle,#fff7cc,#ffd000);
+    box-shadow:0 0 40px 15px rgba(255,214,0,0.55);
+}
+
+.lampada.dim{
+    background:radial-gradient(circle,#e8d38a,#a88a20);
+    box-shadow:0 0 18px 6px rgba(255,214,0,0.25);
+}
+
+.lampada.piscando{
+    animation-name:lampadaPiscando;
+    animation-iteration-count:infinite;
+    animation-timing-function:steps(1,end);
+}
+
+@keyframes lampadaPiscando{
+    0%,18%{
+        background:radial-gradient(circle,#fff7cc,#ffd000);
+        box-shadow:0 0 34px 13px rgba(255,214,0,0.48);
+    }
+    19%,35%{
+        background:#2a2a2a;
+        box-shadow:none;
+    }
+    36%,55%{
+        background:radial-gradient(circle,#e8d38a,#a88a20);
+        box-shadow:0 0 18px 6px rgba(255,214,0,0.24);
+    }
+    56%,100%{
+        background:#2a2a2a;
+        box-shadow:none;
+    }
+}
+
+.indicador.piscando .luz-status{
+    animation-name:indicadorPiscando;
+    animation-iteration-count:infinite;
+    animation-timing-function:steps(1,end);
+}
+
+@keyframes indicadorPiscando{
+    0%,18%{
+        background:#ffd000;
+        box-shadow:0 0 12px #ffd000;
+    }
+    19%,35%{
+        background:#552222;
+        box-shadow:none;
+    }
+    36%,55%{
+        background:#ffd000;
+        box-shadow:0 0 9px #ffd000;
+    }
+    56%,100%{
+        background:#552222;
+        box-shadow:none;
+    }
+}
+
+.tv{
+    position:absolute;
+    top:55px;
+    right:28px;
+    width:120px;
+    height:78px;
+    background:#111;
+    border:5px solid #444;
+    border-radius:8px;
+    box-shadow:0 0 10px rgba(0,0,0,0.6);
+}
+
+.tela{
+    width:100%;
+    height:100%;
+    background:#050505;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:11px;
+    color:#666;
+    text-align:center;
+    transition:0.4s;
+}
+
+.tela.on{
+    background:linear-gradient(120deg,#ff5f6d,#3aa0ff,#7dff8f,#ff5f6d);
+    background-size:400% 400%;
+    animation:jogoAnim 3s ease infinite;
+    color:white;
+    font-weight:bold;
+    text-shadow:0 0 6px rgba(0,0,0,0.6);
+}
+
+@keyframes jogoAnim{
+    0%{background-position:0% 50%;}
+    50%{background-position:100% 50%;}
+    100%{background-position:0% 50%;}
+}
+
+.tv-suporte{
+    position:absolute;
+    top:133px;
+    right:75px;
+    width:10px;
+    height:16px;
+    background:#444;
+}
+
+.personagem-area{
+    position:absolute;
+    bottom:35px;
+    right:20px;
+    width:150px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+}
+
+.sofa{
+    width:110px;
+    height:38px;
+    background:#8f5a3a;
+    border-radius:10px 10px 4px 4px;
+    position:relative;
+}
+
+.rosto{
+    font-size:44px;
+    margin-bottom:-14px;
+    transition:0.3s;
+    filter:drop-shadow(0 0 6px rgba(0,0,0,0.4));
+}
+
+.controle{
+    position:absolute;
+    bottom:-2px;
+    right:-6px;
+    font-size:20px;
+    transition:0.4s;
+    filter:grayscale(0);
+}
+
+.controle.off{
+    filter:grayscale(1) brightness(0.5);
+}
+
+/* ===== FIOS ===== */
+
+.fios{
+    position:absolute;
+    width:100%;
+    height:520px;
+    top:0;
+    left:0;
+    pointer-events:none;
+}
+
+.fio-amarelo,
+.fio-branco,
+.fio-azul{
+    stroke-width:8;
+    fill:none;
+    stroke-linecap:round;
+    transition:0.3s;
+}
+
+.fio-amarelo{
+    stroke:#ffd000;
+    opacity:0.25;
+}
+
+.fio-branco{
+    stroke:#ffe9a8;
+    opacity:0.25;
+}
+
+.fio-azul{
+    stroke:#3aa0ff;
+    opacity:0.25;
+}
+
+.energia-alta{
+    opacity:1;
+    filter:
+    drop-shadow(0 0 6px #ffe066)
+    drop-shadow(0 0 14px #ffd000)
+    drop-shadow(0 0 24px #ffea00);
+}
+
+.particula{
+    opacity:0;
+    transition:opacity 0.3s;
+    filter:drop-shadow(0 0 6px currentColor);
+}
+
+.particula.energia-alta{
+    opacity:1;
+}
+
+.fio-branco.energia-alta{
+    filter:
+    drop-shadow(0 0 6px #fff3c4)
+    drop-shadow(0 0 14px #ffe680);
+}
+
+.fio-azul.energia-alta{
+    filter:
+    drop-shadow(0 0 6px #3aa0ff)
+    drop-shadow(0 0 14px #3aa0ff);
+}
+
+/* ===== CONTROLES ===== */
+
+.controles{
+    margin-top:22px;
+    background:
+    linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)),
+    rgba(10,20,38,0.35);
+    border-radius:24px;
+    padding:34px;
+    border:1px solid rgba(255,214,10,0.18);
+    box-shadow:0 24px 60px rgba(0,0,0,0.38), inset 0 1px 0 rgba(255,255,255,0.06);
+    box-shadow:0 20px 45px rgba(0,0,0,0.4);
+}
+
+.controles h2{
+    font-family:'Chakra Petch', sans-serif;
+    color:#ffe066;
+    margin-bottom:22px;
+    letter-spacing:0.4px;
+    display:flex;
+    align-items:center;
+    gap:10px;
+}
+
+.linha-controle{
+    display:flex;
+    align-items:center;
+    gap:20px;
+    flex-wrap:wrap;
+    margin-bottom:10px;
+}
+
+.slider{
+    flex:1;
+    min-width:220px;
+    height:16px;
+    appearance:none;
+    border-radius:20px;
+    background:linear-gradient(to right,#10131c,#232735);
+    border:1px solid rgba(255,255,255,0.08);
+    box-shadow:inset 0 2px 6px rgba(0,0,0,0.5);
+}
+
+.slider::-webkit-slider-thumb{
+    appearance:none;
+    width:32px;
+    height:32px;
+    border-radius:50%;
+    background:radial-gradient(circle,#fff7cc,#ffd000 65%,#ff9f1c);
+    border:3px solid #fff3c4;
+    box-shadow:0 0 14px rgba(255,190,0,0.8);
+    cursor:pointer;
+}
+
+.slider::-moz-range-thumb{
+    width:32px;
+    height:32px;
+    border-radius:50%;
+    background:radial-gradient(circle,#fff7cc,#ffd000 65%,#ff9f1c);
+    border:3px solid #fff3c4;
+    box-shadow:0 0 14px rgba(255,190,0,0.8);
+    cursor:pointer;
+}
+
+.btn-nublado{
+    background:linear-gradient(160deg,#1c3352,#132743);
+    border:2px solid #3c6b9e;
+    color:#dcefff;
+    padding:12px 20px;
+    border-radius:14px;
+    cursor:pointer;
+    font-size:15px;
+    font-family:'Chakra Petch', sans-serif;
+    letter-spacing:0.3px;
+    transition:0.3s;
+    white-space:nowrap;
+}
+
+.btn-nublado:hover{
+    border-color:#8fd1ff;
+}
+
+.btn-nublado.ativo{
+    background:linear-gradient(160deg,#63727f,#48545e);
+    border-color:#9fb3c2;
+    color:white;
+    box-shadow:0 0 12px rgba(200,210,220,0.5);
+}
+
+.valor{
+    margin-top:22px;
+    font-size:26px;
+    font-family:'Chakra Petch', sans-serif;
+    text-align:center;
+    color:#ffd60a;
+    text-shadow:0 0 16px rgba(255,214,10,0.35);
+}
+
+.valor small{
+    display:block;
+    font-size:14px;
+    font-family:'Manrope', sans-serif;
+    color:#a9c7ff;
+    margin-top:6px;
+    text-shadow:none;
+}
+
+.status{
+    margin-top:25px;
+    text-align:center;
+    font-size:19px;
+    padding:18px;
+    border-radius:18px;
+    background:rgba(255,255,255,0.04);
+    border:1px solid rgba(255,255,255,0.06);
+    transition:0.3s;
+}
+
+.status.apagado{
+    border-color:rgba(255,80,80,0.4);
+    background:rgba(255,60,60,0.08);
+}
+
+.status.critico{
+    border-color:rgba(255,190,0,0.5);
+    background:rgba(255,190,0,0.08);
+}
+
+.status.pleno{
+    border-color:rgba(120,255,150,0.4);
+    background:rgba(120,255,150,0.07);
+}
+
+/* ===== EXPLICAÇÃO ===== */
+
+.explicacao{
+    margin-top:28px;
+    background:
+    linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.015)),
+    rgba(10,20,38,0.3);
+    border-radius:22px;
+    padding:32px;
+    border:1px solid rgba(255,255,255,0.06);
+    line-height:1.8;
+}
+
+.explicacao h2{
+    font-family:'Chakra Petch', sans-serif;
+    color:#ffe066;
+    margin-bottom:20px;
+    letter-spacing:0.3px;
+}
+
+.explicacao p{
+    margin-bottom:18px;
+    color:#dcefff;
+    font-size:18px;
+}
+
+@media(max-width:1200px){
+
+    .circuito{
+        flex-direction:column;
+        height:auto;
+        align-items:center;
+        gap:40px;
+    }
+
+    .arduino-area,
+    .casa-area{
+        padding-top:0;
+    }
+
+    .fios{
+        display:none;
+    }
+
+}
+
+
+/* ===== POLIMENTO VISUAL ===== */
+.simulador,
+.controles,
+.explicacao{
+    isolation:isolate;
+}
+
+.simulador::before,
+.controles::before,
+.explicacao::before{
+    content:"";
+    position:absolute;
+    inset:0;
+    pointer-events:none;
+    border-radius:inherit;
+    background:linear-gradient(120deg,rgba(255,255,255,0.07),transparent 28%,transparent 72%,rgba(255,214,10,0.04));
+    z-index:-1;
+}
+
+.controles,
+.explicacao{
+    position:relative;
+}
+
+.slider{
+    cursor:pointer;
+    transition:filter .25s, transform .2s;
+}
+
+.slider:hover{
+    filter:brightness(1.12);
+}
+
+.btn-nublado{
+    box-shadow:0 8px 20px rgba(0,0,0,0.22);
+}
+
+.btn-nublado:hover{
+    transform:translateY(-2px);
+    box-shadow:0 10px 24px rgba(80,170,255,0.16);
+}
+
+.indicador{
+    box-shadow:0 8px 18px rgba(0,0,0,0.18);
+}
+
+.status{
+    box-shadow:0 10px 30px rgba(0,0,0,0.18);
+}
+
+@media(max-width:700px){
+    .container{width:100%;padding:18px 14px 32px;}
+    .simulador,.controles,.explicacao{padding:22px;}
+    .sub{font-size:15px;}
+    .linha-controle{gap:14px;}
+    .slider{min-width:100%;}
+    .btn-nublado{width:100%;}
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>☀ Simulador de Casa Solar</h1>
+
+    <p class="sub">
+        Energia solar alimentando uma casa através de um Arduino, priorizando a iluminação sobre o videogame.
+    </p>
+
+    <div class="simulador">
+
+        <!-- CIRCUITO -->
+        <div class="circuito">
+
+            <!-- FIOS -->
+            <svg class="fios" viewBox="0 0 1500 520">
+
+                <path
+                id="fio1"
+                class="fio-amarelo"
+                d="
+                M 240 345
+                C 380 345,
+                  500 345,
+                  620 345
+                " />
+
+                <path
+                id="fio2"
+                class="fio-branco"
+                d="
+                M 920 320
+                C 1040 280,
+                  1140 260,
+                  1230 250
+                " />
+
+                <path
+                id="fio3"
+                class="fio-azul"
+                d="
+                M 920 395
+                C 1060 420,
+                  1180 420,
+                  1310 400
+                " />
+
+                <circle r="5" class="particula part-fio1" id="part1a" fill="#ffd60a">
+                    <animateMotion dur="1.6s" repeatCount="indefinite">
+                        <mpath href="#fio1"/>
+                    </animateMotion>
+                </circle>
+                <circle r="4" class="particula part-fio2" id="part2a" fill="#ffe9a8">
+                    <animateMotion dur="1.4s" repeatCount="indefinite">
+                        <mpath href="#fio2"/>
+                    </animateMotion>
+                </circle>
+                <circle r="4" class="particula part-fio3" id="part3a" fill="#7dd8ff">
+                    <animateMotion dur="1.4s" repeatCount="indefinite">
+                        <mpath href="#fio3"/>
+                    </animateMotion>
+                </circle>
+
+            </svg>
+
+            <!-- SOL -->
+            <div class="solar-area">
+
+                <div class="sol-wrapper">
+
+                    <div class="sol" id="sol">
+
+                        <div class="raio"></div>
+                        <div class="raio r2"></div>
+                        <div class="raio r3"></div>
+                        <div class="raio r4"></div>
+                        <div class="raio r5"></div>
+                        <div class="raio r6"></div>
+                        <div class="raio r7"></div>
+                        <div class="raio r8"></div>
+
+                    </div>
+
+                    <div class="nuvem" id="nuvem1">☁️</div>
+                    <div class="nuvem nuvem2" id="nuvem2">☁️</div>
+
+                </div>
+
+                <div class="painel" id="painel"></div>
+
+            </div>
+
+            <!-- ARDUINO -->
+            <div class="arduino-area">
+
+                <div class="arduino">
+
+                    <div class="porta p1"></div>
+                    <div class="porta p2"></div>
+                    <div class="porta p3"></div>
+                    <div class="porta p4"></div>
+                    <div class="porta p5"></div>
+                    <div class="porta p6"></div>
+                    <div class="porta p7"></div>
+
+                    <h2>ARDUINO</h2>
+
+                    <div class="chip">
+
+                        <span>ENERGIA RECEBIDA</span>
+
+                        <strong id="energiaChip">
+                            0W
+                        </strong>
+
+                    </div>
+
+                    <div class="indicadores">
+
+                        <div class="indicador desligado" id="indLuz">
+                            💡 Iluminação
+                            <div class="luz-status"></div>
+                        </div>
+
+                        <div class="indicador desligado" id="indGame">
+                            🎮 Videogame
+                            <div class="luz-status"></div>
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <!-- CASA -->
+            <div class="casa-area">
+
+                <div class="quarto">
+
+                    <div class="fio-lampada"></div>
+                    <div class="lampada" id="lampada"></div>
+
+                    <div class="tv" id="tv">
+                        <div class="tela" id="tela">SEM SINAL</div>
+                    </div>
+                    <div class="tv-suporte"></div>
+
+                    <div class="personagem-area">
+                        <div class="rosto" id="rosto">😴</div>
+                        <div class="sofa">
+                            <div class="controle off" id="controle">🎮</div>
+                        </div>
+                    </div>
+
+                    <div class="piso"></div>
+
+                    <div class="escuridao" id="escuridao"></div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <!-- CONTROLES -->
+        <div class="controles">
+
+            <h2>
+                🔋 Controlador de Energia Fotovoltaica
+            </h2>
+
+            <div class="linha-controle">
+
+                <input
+                type="range"
+                min="0"
+                max="100"
+                value="0"
+                class="slider"
+                id="energia">
+
+                <button class="btn-nublado" id="btnNublado">
+                    ☁️ Ativar sol nublado
+                </button>
+
+            </div>
+
+            <div class="valor">
+                Intensidade solar: <span id="valor">0</span>%
+                <small id="efetivaTexto">Energia efetiva no Arduino: 0W</small>
+            </div>
+
+            <div class="status" id="status">
+                🌑 Nenhuma energia detectada. A casa está no escuro.
+            </div>
+
+        </div>
+
+        <!-- EXPLICAÇÃO -->
+        <div class="explicacao">
+
+            <h2>
+                📚 Como este sistema funciona?
+            </h2>
+
+            <p>
+                A placa solar converte a luz do sol em energia elétrica.
+                Quanto maior a intensidade solar, maior será a energia produzida.
+            </p>
+
+            <p>
+                Quando o céu está nublado, a placa recebe muito menos luz,
+                então mesmo com o sol "forte" no simulador, a energia que chega
+                de fato ao Arduino cai bastante. Use o botão de sol nublado para
+                testar esse cenário.
+            </p>
+
+            <p>
+                Essa energia é enviada para o Arduino, que funciona como o
+                controlador principal da casa e decide como distribuir a energia
+                disponível entre os aparelhos.
+            </p>
+
+            <p>
+                O Arduino sempre prioriza a iluminação do quarto, por ser
+                essencial. Quando falta energia suficiente, ele desliga o
+                videogame primeiro para economizar energia.
+            </p>
+
+            <p>
+                Por isso, quando a energia solar está baixa, a luz pode continuar
+                acesa (mesmo que fraca), mas o videogame desliga — e o personagem
+                fica bravo por ter o jogo interrompido. Em falta total de energia,
+                a casa inteira fica no escuro.
+            </p>
+
+        </div>
+
+    </div>
+
+</div>
+
+<script>
+
+const slider = document.getElementById("energia");
+const valor = document.getElementById("valor");
+const efetivaTexto = document.getElementById("efetivaTexto");
+
+const sol = document.getElementById("sol");
+const painel = document.getElementById("painel");
+const nuvem1 = document.getElementById("nuvem1");
+const nuvem2 = document.getElementById("nuvem2");
+const btnNublado = document.getElementById("btnNublado");
+
+const status = document.getElementById("status");
+
+const energiaChip = document.getElementById("energiaChip");
+
+const indLuz = document.getElementById("indLuz");
+const indGame = document.getElementById("indGame");
+
+const lampada = document.getElementById("lampada");
+const tela = document.getElementById("tela");
+const rosto = document.getElementById("rosto");
+const controle = document.getElementById("controle");
+const escuridao = document.getElementById("escuridao");
+
+const fio1 = document.getElementById("fio1");
+const fio2 = document.getElementById("fio2");
+const fio3 = document.getElementById("fio3");
+
+const part1a = document.getElementById("part1a");
+const part2a = document.getElementById("part2a");
+const part3a = document.getElementById("part3a");
+
+let nublado = false;
+
+btnNublado.addEventListener("click", ()=>{
+
+    nublado = !nublado;
+
+    btnNublado.classList.toggle("ativo", nublado);
+    btnNublado.innerText = nublado ?
+        "☀️ Desativar sol nublado" :
+        "☁️ Ativar sol nublado";
+
+    nuvem1.classList.toggle("ativa", nublado);
+    nuvem2.classList.toggle("ativa", nublado);
+
+    atualizar();
+
+});
+
+slider.addEventListener("input", atualizar);
+
+function atualizar(){
+
+    let energia = Number(slider.value);
+    valor.innerText = energia;
+
+    /* energia real que chega ao arduino, reduzida pelas nuvens */
+    let fatorNuvem = nublado ? 0.35 : 1;
+    let efetiva = Math.round(energia * fatorNuvem);
+
+    energiaChip.innerText = efetiva + "W";
+    efetivaTexto.innerText = "Energia efetiva no Arduino: " + efetiva + "W";
+
+    /* ===== SOL ===== */
+
+    if(energia <= 0){
+
+        sol.style.background = "radial-gradient(circle,#222,#000)";
+        sol.style.boxShadow = "0 0 10px #000";
+
+        document.querySelectorAll(".raio").forEach((r)=>{
+            r.style.background = "#333";
+        });
+
+    } else {
+
+        sol.style.background =
+        `radial-gradient(circle,
+        rgb(255,${220 + energia/6},120),
+        rgb(255,${170 + energia/3},0))`;
+
+        sol.style.boxShadow =
+        `0 0 ${30 + energia}px rgb(255,210,0)`;
+
+        document.querySelectorAll(".raio").forEach((r)=>{
+            r.style.background = `rgb(255,${180 + energia/5},0)`;
+        });
+
+    }
+
+    sol.style.opacity = nublado ? 0.45 : 1;
+
+    sol.style.transform =
+    `translateY(-${energia/8}px) scale(${1 + energia/250})`;
+
+    painel.style.boxShadow = efetiva > 0 ?
+        `0 0 ${16 + efetiva/2}px #59c2ff` :
+        "0 0 6px #335";
+
+    /* ===== BARRA ===== */
+
+    slider.style.background =
+    `linear-gradient(to right,
+    rgb(${energia*2},${energia*2},${energia*2}),
+    rgb(255,220,0))`;
+
+    /* ===== DEFINIR PRIORIDADES ===== */
+
+    let luzOn = false;
+    let luzFraca = false;
+    let luzPiscando = false;
+    let gameOn = false;
+    let apagaoTotal = false;
+
+    const LIMITE_APAGAO = 15;
+    const LIMITE_PISCA = 24;
+    const LIMITE_PLENA = 45;
+
+    if(efetiva < LIMITE_APAGAO){
+
+        apagaoTotal = true;
+
+    } else if(efetiva < LIMITE_PISCA){
+
+        luzOn = true;
+        luzFraca = true;
+        luzPiscando = true;
+
+    } else if(efetiva < LIMITE_PLENA){
+
+        luzOn = true;
+        luzFraca = true;
+
+    } else {
+
+        luzOn = true;
+        gameOn = true;
+
+    }
+
+    /* ===== FIOS ===== */
+
+    fio1.classList.toggle("energia-alta", efetiva > 0);
+    fio2.classList.toggle("energia-alta", luzOn);
+    fio3.classList.toggle("energia-alta", gameOn);
+
+    part1a.classList.toggle("energia-alta", efetiva > 0);
+    part2a.classList.toggle("energia-alta", luzOn);
+    part3a.classList.toggle("energia-alta", gameOn);
+
+    /* ===== LAMPADA ===== */
+
+    lampada.classList.remove("on","dim","piscando");
+    indLuz.classList.remove("piscando");
+
+    if(luzOn && luzPiscando){
+
+        /* quanto mais perto do apagão, mais rápido o piscar */
+        let progresso = (efetiva - LIMITE_APAGAO) / (LIMITE_PISCA - LIMITE_APAGAO);
+        progresso = Math.max(0, Math.min(1, progresso));
+
+        // Crítico perto do apagão = pisca muito rápido.
+        // 0.16s no limite inferior, chegando a 0.52s no topo da faixa crítica.
+        let duracao = 0.16 + progresso * 0.36;
+
+        lampada.classList.add("dim","piscando");
+        lampada.style.animationDuration = duracao + "s";
+
+        indLuz.classList.add("piscando");
+        indLuz.querySelector(".luz-status").style.animationDuration = duracao + "s";
+
+    } else if(luzOn && luzFraca){
+        lampada.classList.add("dim");
+    } else if(luzOn){
+        lampada.classList.add("on");
+    }
+
+    /* ===== TV / VIDEOGAME ===== */
+
+    tela.classList.toggle("on", gameOn);
+    tela.innerText = gameOn ? "🎮 JOGANDO" : "SEM SINAL";
+
+    controle.classList.toggle("off", !gameOn);
+
+    /* ===== PERSONAGEM ===== */
+
+    if(apagaoTotal){
+        rosto.innerText = "😞";
+    } else if(!gameOn){
+        rosto.innerText = "😡";
+    } else {
+        rosto.innerText = "😄";
+    }
+
+    /* ===== ESCURIDÃO DO QUARTO ===== */
+
+    escuridao.style.opacity = apagaoTotal ? "0.82" : "0";
+
+    /* ===== INDICADORES DO ARDUINO ===== */
+
+    indLuz.classList.toggle("ligado", luzOn);
+    indLuz.classList.toggle("desligado", !luzOn);
+
+    indGame.classList.toggle("ligado", gameOn);
+    indGame.classList.toggle("desligado", !gameOn);
+
+    /* ===== STATUS ===== */
+
+    status.classList.remove("apagado","critico","pleno");
+
+    if(apagaoTotal){
+
+        status.innerHTML =
+        "🌑 Falta total de energia! O Arduino cortou tudo e a casa está no escuro.";
+        status.classList.add("apagado");
+
+    } else if(luzPiscando){
+
+        status.innerHTML =
+        "⚠️ Energia crítica: a iluminação está piscando e prestes a apagar. O videogame já foi desligado.";
+        status.classList.add("critico");
+
+    } else if(!gameOn){
+
+        status.innerHTML =
+        "⚡ Energia parcial: o Arduino priorizou a iluminação e desligou o videogame. O jogador ficou bravo!";
+
+    } else {
+
+        status.innerHTML =
+        "🟢 Energia solar plena! Iluminação e videogame funcionando normalmente.";
+        status.classList.add("pleno");
+
+    }
+
+}
+
+atualizar();
+
+</script>
+
+</body>
+</html>
