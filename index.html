@@ -219,7 +219,7 @@
 <p>Na Escola, os LEDs da sala de aula precisam de 15 W e têm prioridade sobre o ventilador e o projetor. O ventilador precisa de 40 W. A bateria armazena o excedente solar e cobre déficits dentro de seus limites de carga. No teste de quedas recorrentes, a rede pública complementa a energia quando está disponível. Durante as quedas, a escola depende dos painéis e da bateria.</p>
 <p>Na opção de priorizar uma luz, o LED do quarto funciona a 6 W e o da sala de aula a 8 W. A bateria fica dedicada a esse LED. Após atender os serviços essenciais que cabem na geração, o modelo dá prioridade à recarga para até 14 horas de iluminação, antes dos aparelhos flexíveis. A duração depende da carga inicial e do sol ao longo do teste.</p>
 <p>Potência é exibida em W. A energia de cada intervalo em Wh é a potência média durante 15 minutos multiplicada por 0,25 h. O primeiro intervalo usa as condições escolhidas, às 10:00 para partida diurna ou às 00:00 para partida noturna. Depois, o modelo usa a altura média do sol no intervalo e varia a nebulosidade ao longo do teste. <a href="https://elib.dlr.de/208148/1/Hanbook2024NRELversion.pdf">Referência sobre variações da irradiância solar</a></p>
-<p>A latitude, a longitude e a data determinam os horários aproximados de nascer, pôr do sol e crepúsculo civil. O calendário avança à meia-noite no horário local padrão da cidade. A maquete começa a clarear antes do nascer do sol e escurece aos poucos depois do pôr do sol. A geração usa apenas a parte do intervalo entre o nascer e o pôr do sol. <a href="https://gml.noaa.gov/grad/solcalc/solareqns.PDF">Equações de posição solar da NOAA</a></p>
+<p>Em 90% dos dias simulados, o sol se põe às 18h no horário local. Nos outros dias, vale o horário astronômico aproximado da cidade e da data. O nascer do sol segue o cálculo astronômico em todos os dias. A maquete começa a clarear antes do nascer do sol e escurece aos poucos depois do pôr do sol. A geração usa apenas a parte do intervalo entre o nascer e o pôr do sol. <a href="https://gml.noaa.gov/grad/solcalc/solareqns.PDF">Equações de posição solar da NOAA</a></p>
 <p>A data escolhida define a primeira fase estimada. Na maquete, cada fase dura um dia simulado e muda à meia-noite local. Esse ciclo didático se repete a cada oito dias. O arco é ilustrativo. Na natureza, o ciclo lunar dura cerca de 29,53 dias. <a href="https://eclipse.gsfc.nasa.gov/LEsaros/LEperiodicity.html">Referência da NASA sobre o ciclo lunar</a></p>
 </details>
 <details><summary>Experimento para apresentar à banca</summary><p>Abra o Experimento guiado. Com pouca luz solar, veja o que continua funcionando na escola. Depois, ligue a bateria e observe quais equipamentos voltam. Ao simular um dia, o resultado mostra a energia entregue e a linha do tempo permite rever a maquete.</p></details>
@@ -250,6 +250,8 @@ const solarCities = {
 const DEG = Math.PI/180;
 const HORIZON = Math.cos(90.833*DEG);
 const HOUR_ANGLE_PER_MINUTE = Math.PI/720;
+const STANDARD_SUNSET = 18*60;
+const STANDARD_SUNSET_CHANCE = .9;
 const LUNAR_MONTH_MS = 29.530589*86400000;
 const LUNAR_EPOCH = Date.UTC(2000,0,6,18,14);
 const moonPhaseNames=['Lua nova','Lua crescente','Quarto crescente','Lua gibosa crescente','Lua cheia','Lua gibosa minguante','Quarto minguante','Lua minguante'];
@@ -292,7 +294,6 @@ const runLabel=()=>simulationDays===1?'24 h':simulationDays+' dias';
 const playbackBatch=()=>simulationDays===1?1:simulationDays===30?6:3;
 let solarCity='salvador';
 let solarDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Bahia',year:'numeric',month:'2-digit',day:'2-digit'}).format();
-let sunHours;
 const solarSchedules=new Map();
 let skyMotion;
 let lighting;
@@ -388,6 +389,7 @@ function stop() {
 function clearRun(keepBattery=false) {
   stop();
   reviewed = 0;
+  if(rows.length||!keepBattery)solarSchedules.clear();
   rows = [];
   minute = 0;
   daily = false;
@@ -530,21 +532,31 @@ function solarSchedule(date,city) {
   const minutesFromNoon=zenith=>Math.acos((Math.cos(zenith*DEG)-offset)/amplitude)/HOUR_ANGLE_PER_MINUTE;
   const daylight=minutesFromNoon(90.833);
   const civil=minutesFromNoon(96);
-  return {noon,offset,amplitude,sunrise:noon-daylight,sunset:noon+daylight,dawn:noon-civil,dusk:noon+civil};
+  return {noon,offset,amplitude,sunrise:noon-daylight,sunset:noon+daylight,dawn:noon-civil,dusk:noon+civil,anglePerMinute:HOUR_ANGLE_PER_MINUTE};
 }
-function averageSun(start,end,day=sunHours) {
+function simulatedSolarSchedule(date,city,random=Math.random) {
+  const day=solarSchedule(date,city);
+  if(random()>=STANDARD_SUNSET_CHANCE)return day;
+  const scale=(STANDARD_SUNSET-day.sunrise)/(day.sunset-day.sunrise);
+  return {
+    ...day,
+    noon:day.sunrise+(day.noon-day.sunrise)*scale,
+    sunset:STANDARD_SUNSET,
+    dusk:STANDARD_SUNSET+(day.dusk-day.sunset),
+    anglePerMinute:day.anglePerMinute/scale
+  };
+}
+function averageSun(start,end,day=scheduleForDay(0)) {
   const from=Math.max(start,day.sunrise), to=Math.min(end,day.sunset);
   if(from>=to)return 0;
   // Integral da altura solar acima do horizonte apenas no trecho iluminado.
-  const angle=at=>HOUR_ANGLE_PER_MINUTE*(at-day.noon);
-  const cosineIntegral=(Math.sin(angle(to))-Math.sin(angle(from)))/HOUR_ANGLE_PER_MINUTE;
+  const angle=at=>day.anglePerMinute*(at-day.noon);
+  const cosineIntegral=(Math.sin(angle(to))-Math.sin(angle(from)))/day.anglePerMinute;
   return Math.max(0,((day.offset-HORIZON)*(to-from)+day.amplitude*cosineIntegral)/((1-HORIZON)*(end-start)));
 }
 function updateSolarLocation() {
   const city=solarCities[solarCity];
-  sunHours=solarSchedule(solarDate,city);
   solarSchedules.clear();
-  solarSchedules.set(0,sunHours);
   localMidnightUtc=Date.parse(solarDate+'T00:00:00Z')-city.utc*3600000;
   firstMoonPhase=referenceMoonPhase(localMidnightUtc+12*3600000);
   $('solarCity').value=solarCity;
@@ -555,12 +567,12 @@ function dateForDay(day) {
   return new Date(reference+day*86400000).toISOString().slice(0,10);
 }
 function scheduleForDay(day) {
-  if(!solarSchedules.has(day))solarSchedules.set(day,solarSchedule(dateForDay(day),solarCities[solarCity]));
+  if(!solarSchedules.has(day))solarSchedules.set(day,simulatedSolarSchedule(dateForDay(day),solarCities[solarCity]));
   return solarSchedules.get(day);
 }
 const shortDate=iso=>iso.slice(8)+'/'+iso.slice(5,7);
-function skyAt(light, clouds, at=initialHour(light)+7.5, day=sunHours) {
-  const arc=Math.max(0,(day.offset+day.amplitude*Math.cos(HOUR_ANGLE_PER_MINUTE*(at-day.noon))-HORIZON)/(1-HORIZON));
+function skyAt(light, clouds, at=initialHour(light)+7.5, day=scheduleForDay(0)) {
+  const arc=Math.max(0,(day.offset+day.amplitude*Math.cos(day.anglePerMinute*(at-day.noon))-HORIZON)/(1-HORIZON));
   const progress=Math.min(1,Math.max(0,(at-day.sunrise)/(day.sunset-day.sunrise)));
   const night=at<day.sunrise||at>=day.sunset;
   const isDawn=at>=day.dawn&&at<day.sunrise+35;
@@ -595,7 +607,7 @@ function trackSkyTime(target, followTest, now=performance.now()) {
   const from=duration?animatedSkyTime(now):target;
   skyMotion={from,target,start:now,duration};
 }
-function projectMoon(at,day=sunHours) {
+function projectMoon(at,day=scheduleForDay(0)) {
   const nightLength=1440-day.sunset+day.sunrise;
   const moonProgress=Math.min(1,wrapDay(at-day.sunset)/nightLength);
   return {moonX:96+808*moonProgress,moonY:205-161*Math.sin(Math.PI*moonProgress)};
@@ -664,7 +676,7 @@ function trackLighting(now) {
   lighting={mode,from:duration?lightingAt(now):target,target,start:now,duration};
 }
 const initialHour = light => light>0?600:0;
-function weatherForInterval(previous, light, clouds, random=Math.random, day=sunHours) {
+function weatherForInterval(previous, light, clouds, random=Math.random, day=scheduleForDay(0)) {
   if(!previous){
     const at=initialHour(light);
     const sunStrength=light>0?light/(100*averageSun(at,at+15,day)):.9;
