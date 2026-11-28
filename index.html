@@ -651,29 +651,34 @@ function skyColor(nightColor,dayColor,brightness=sceneSky.brightness) {
   };
   return '#'+[channel(16),channel(8),channel(0)].map(value=>value.toString(16).padStart(2,'0')).join('');
 }
-function lightingAt(now) {
-  const {from,target,start,duration}=lighting;
+function fadeValue({from,target,start,duration},now) {
   if(!duration||motion.matches||now>=start+duration)return target;
-  const fraction=Math.max(0,(now-start)/duration);
-  const ease=fraction*fraction*(3-2*fraction);
-  const blend=(a,b)=>a+(b-a)*ease;
+  const progress=Math.max(0,(now-start)/duration);
+  return from+(target-from)*progress*(2-progress);
+}
+function fadeTo(previous,target,now,duration) {
+  if(duration&&previous?.target===target)return previous;
+  const from=duration&&previous?fadeValue(previous,now):target;
+  return {from,target,start:now,duration:from===target?0:duration};
+}
+function lightingAt(now) {
   return {
-    ambient:blend(from.ambient,target.ambient), clouds:blend(from.clouds,target.clouds),
-    night:blend(from.night,target.night), lamps:target.lamps.map((value,i)=>blend(from.lamps[i],value))
+    ambient:fadeValue(lighting.ambient,now),clouds:fadeValue(lighting.clouds,now),
+    night:fadeValue(lighting.night,now),lamps:lighting.lamps.map(lamp=>fadeValue(lamp,now))
   };
 }
 function trackLighting(now) {
-  const target={
-    ambient:sceneSky.brightness,clouds:sceneSettings.clouds/100,
-    night:sceneSky.night?1-.68*sceneSky.twilight:0,
-    lamps:last.loads.map(load=>load.on?1:0)
-  };
-  const sameScene=lighting?.mode===mode;
-  const previous=lighting?.target;
-  if(sameScene&&!reviewed&&previous.ambient===target.ambient&&previous.clouds===target.clouds&&
-      previous.night===target.night&&previous.lamps.every((value,i)=>value===target.lamps[i]))return;
-  const duration=sameScene&&!reviewed&&!motion.matches?(timer===null?580:TICK_MS/playbackSpeed):0;
-  lighting={mode,from:duration?lightingAt(now):target,target,start:now,duration};
+  const previous=lighting?.mode===mode?lighting:null;
+  const smooth=previous&&!reviewed&&!motion.matches;
+  const tick=TICK_MS/playbackSpeed;
+  const skyDuration=smooth?(timer===null?650:Math.max(100,tick*2)):0;
+  const lampDuration=smooth?(timer===null?750:Math.max(260,tick*4)):0;
+  const ambient=fadeTo(previous?.ambient,sceneSky.brightness,now,skyDuration);
+  const clouds=fadeTo(previous?.clouds,sceneSettings.clouds/100,now,skyDuration);
+  const night=fadeTo(previous?.night,sceneSky.night?1-.68*sceneSky.twilight:0,now,skyDuration);
+  const lamps=last.loads.map((load,i)=>fadeTo(previous?.lamps[i],Number(load.on),now,lampDuration));
+  const end=Math.max(...[ambient,clouds,night,...lamps].map(fade=>fade.start+fade.duration));
+  lighting={mode,ambient,clouds,night,lamps,end};
 }
 const initialHour = light => light>0?600:0;
 function weatherForInterval(previous, light, clouds, random=Math.random, day=scheduleForDay(0)) {
@@ -1240,7 +1245,7 @@ function drawRoom(ctx, type, load, shirt, message, t, index, lamp, hair, fanOn, 
     path([[x-4,y-43],[x,y-46],[x+4,y-43]],'#512f2c',1.4);
   }else if(on)path([[x-4,y-45],[x,y-42],[x+4,y-45]],'#512f2c',1.4);
   else path([[x-3,y-44],[x+3,y-44]],'#512f2c',1.2);
-  const darkness=(1-lamp)*(.33+.46*(1-light.ambient))+lamp*.09*(1-light.ambient);
+  const darkness=(1-lamp)*(.83-.34*light.ambient)+lamp*.09*(1-light.ambient);
   box(0,0,420,200,'rgba(11,21,39,'+darkness+')');
   if(message){
     ctx.font='bold 16px system-ui,sans-serif';
@@ -1556,12 +1561,12 @@ function drawScene(now=performance.now()) {
   const base=tint('#344858','#728d7b'),edge=tint('#213847','#4c6d5d'),roof=tint('#413542','#926758');
   const window=(x,y,w,h,lamp,screenLight=0)=>{
     const screen=screenLight*(1-lamp);
-    const halo=(lamp*.23+screen*.21)*(1-brightness);
+    const halo=(lamp*.23+screen*.21)*(1-.76*brightness);
     if(halo>.01){
       glow(x+w/2,y+h/2,w*1.12,'rgba(255,209,149,'+halo+')');
     }
     rounded(x-3,y-3,w+6,h+6,2,'#233744');
-    const panel=skyColor(tint('#1c2f45','#445f68'),'#a1d3e9',screen);
+    const panel=skyColor(tint('#1c2f45','#354d59'),'#a1d3e9',screen);
     rect(x,y,w,h,skyColor(panel,'#ffdf92',lamp));
     const frame=skyColor(skyColor('#304653','#74a9c2',screen),'#e9b974',lamp);
     rect(x+w*.48,y,2,h,frame);rect(x,y+h*.51,w,2,frame);
@@ -1802,7 +1807,7 @@ motion.addEventListener('change',updateMotionPreference);
 updateMotionPreference();
 function animate(time){
   const skyMoving=!inside&&skyMotion?.duration&&time<skyMotion.start+skyMotion.duration;
-  const lightMoving=lighting?.duration&&lastAnimationFrame<lighting.start+lighting.duration;
+  const lightMoving=lastAnimationFrame<(lighting?.end??0);
   if(last&&!document.hidden&&!motion.matches&&time-lastAnimationFrame>=(skyMoving||lightMoving?16:32)){
     if(inside&&(!roomAnimationPaused||lightMoving))drawRooms(time);
     if(!inside){
