@@ -295,6 +295,7 @@ let solarDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Bahia',year:'nu
 let sunHours;
 const solarSchedules=new Map();
 let skyMotion;
+let lighting;
 let localMidnightUtc, firstMoonPhase, sceneMoon;
 let outdoorSeed = Math.floor(Math.random()*4294967296);
 const fireflyHomes = [[25,332],[61,363],[335,354],[671,376],[952,369],[978,319]];
@@ -636,7 +637,31 @@ function skyColor(nightColor,dayColor,brightness=sceneSky.brightness) {
     const low=(dark>>shift)&255,high=(light>>shift)&255;
     return Math.round(low+(high-low)*brightness);
   };
-  return 'rgb('+[channel(16),channel(8),channel(0)].join(',')+')';
+  return '#'+[channel(16),channel(8),channel(0)].map(value=>value.toString(16).padStart(2,'0')).join('');
+}
+function lightingAt(now) {
+  const {from,target,start,duration}=lighting;
+  if(!duration||motion.matches||now>=start+duration)return target;
+  const fraction=Math.max(0,(now-start)/duration);
+  const ease=fraction*fraction*(3-2*fraction);
+  const blend=(a,b)=>a+(b-a)*ease;
+  return {
+    ambient:blend(from.ambient,target.ambient), clouds:blend(from.clouds,target.clouds),
+    night:blend(from.night,target.night), lamps:target.lamps.map((value,i)=>blend(from.lamps[i],value))
+  };
+}
+function trackLighting(now) {
+  const target={
+    ambient:sceneSky.brightness,clouds:sceneSettings.clouds/100,
+    night:sceneSky.night?1-.68*sceneSky.twilight:0,
+    lamps:last.loads.map(load=>load.on?1:0)
+  };
+  const sameScene=lighting?.mode===mode;
+  const previous=lighting?.target;
+  if(sameScene&&!reviewed&&previous.ambient===target.ambient&&previous.clouds===target.clouds&&
+      previous.night===target.night&&previous.lamps.every((value,i)=>value===target.lamps[i]))return;
+  const duration=sameScene&&!reviewed&&!motion.matches?(timer===null?580:TICK_MS/playbackSpeed):0;
+  lighting={mode,from:duration?lightingAt(now):target,target,start:now,duration};
 }
 const initialHour = light => light>0?600:0;
 function weatherForInterval(previous, light, clouds, random=Math.random, day=sunHours) {
@@ -753,6 +778,7 @@ function render(useRecorded=false) {
   $('skyBadge').textContent=(weather?dateLabel+clock(weather.at)+' · ':'')+sceneSky.label;
   $('skyBadge').dataset.night=String(sceneSky.night);
   last=recorded?recorded.result:dispatch(c,sceneSettings,storedCharge,lastLight);
+  trackLighting(performance.now());
   sceneCharge=recorded?last.next:storedCharge;
   $('lightOut').textContent=fmt(+$('light').value,'%');
   $('cloudOut').textContent=fmt(settings.clouds,'%');
@@ -874,14 +900,16 @@ function drawRooms(time) {
   if(!last)return;
   const moving=!motion.matches&&!roomAnimationPaused;
   if(!inside)return;
+  const light=lightingAt(time);
   roomButtons.forEach((room,i)=>{
     const load=roomService(i);
     const [,shirt,complaint,relief]=roomPeople[mode][i];
     const message=load.wanted&&!load.on?complaint:!reviewed&&moving&&load.on&&time-room.recoveredAt<2600?relief:'';
-    drawRoom(room.canvas.getContext('2d'),roomFurniture[mode][i],load,shirt,message,moving?time/1000+i*.79:null,i,roomLightsOn(i),roomHair[mode][i],last.loads[i].on);
+    const lamp=light.lamps[mode==='school'&&i===CLASSROOM?CLASSROOM_LIGHT:0];
+    drawRoom(room.canvas.getContext('2d'),roomFurniture[mode][i],load,shirt,message,moving?time/1000+i*.79:null,i,lamp,roomHair[mode][i],last.loads[i].on,light);
   });
 }
-function drawRoom(ctx, type, load, shirt, message, t, index, lightsOn, hair, fanOn=load.on) {
+function drawRoom(ctx, type, load, shirt, message, t, index, lamp, hair, fanOn, light) {
   const on=load.on, upset=load.wanted&&!on;
   const wall=['#cfa78b','#9fbcb0','#d0ab80','#b2a9c2'][index];
   const box=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
@@ -978,7 +1006,7 @@ function drawRoom(ctx, type, load, shirt, message, t, index, lightsOn, hair, fan
     path([[420,134],[356,100],[356,126],[420,175]],'#648579');
     for(const x of [125,244]){
       box(x,16,53,7,'#839083');
-      box(x+4,17,45,4,lightsOn?'#fff6cd':'#566861');
+      box(x+4,17,45,4,skyColor('#566861','#fff6cd',lamp));
     }
     const schoolDoor=(x,name)=>{
       box(x,48,50,80,'#516b68');box(x+4,53,42,74,'#73938d');
@@ -1043,12 +1071,15 @@ function drawRoom(ctx, type, load, shirt, message, t, index, lightsOn, hair, fan
     for(let x=80;x<380;x+=44)path([[x,132],[x+(x-200)*.6,200]],'#836b57',1);
     for(const y of [148,165,188])box(0,y,420,1,'#997359');
     box(77,126,273,5,'#796455');
-    box(105,38,72,54,'#f2dabb');box(110,43,62,44,skyColor('#0d1e35','#729f9a'));
-    if(sceneSky.night){
+    box(105,38,72,54,'#f2dabb');box(110,43,62,44,skyColor('#0d1e35','#729f9a',light.ambient));
+    if(light.night>.01){
+      ctx.save();
+      ctx.globalAlpha=light.night;
       drawMoon(ctx,156,53,5,sceneMoon);
       for(const [x,y] of [[118,49],[132,53],[122,62],[166,65]])oval(x,y,.65,.65,'#9facc3');
+      ctx.restore();
     }
-    path([[110,75],[137,57],[153,69],[172,57],[172,87],[110,87]],skyColor('#182b34','#659074'));
+    path([[110,75],[137,57],[153,69],[172,57],[172,87],[110,87]],skyColor('#182b34','#659074',light.ambient));
     box(139,43,3,44,'#e8cfb0');box(110,62,62,3,'#e8cfb0');
     if(type==='bed'){
       box(226,89,117,49,'#745350');box(225,108,118,30,'#e1cfad');
@@ -1070,13 +1101,13 @@ function drawRoom(ctx, type, load, shirt, message, t, index, lightsOn, hair, fan
       oval(276,108,13,6,'#b46b4e');oval(276,105,12,4,'#e6bb80');
     }
     box(207,22,6,18,'#746b5e');path([[199,39],[222,39],[229,52],[192,52]],'#756253');
-    oval(210,53,14,4,lightsOn?'#fff0aa':'#615f56');
+    oval(210,53,14,4,skyColor('#615f56','#fff0aa',lamp));
   }
-  if(lightsOn){
+  if(lamp>.01){
     for(const x of schoolInterior?[151,270]:[210]){
       const y=schoolInterior?24:55;
       const glow=ctx.createRadialGradient(x,y,5,x,y,89);
-      glow.addColorStop(0,'rgba(255,226,146,.31)');glow.addColorStop(1,'rgba(255,226,146,0)');
+      glow.addColorStop(0,'rgba(255,226,146,'+(.31*lamp)+')');glow.addColorStop(1,'rgba(255,226,146,0)');
       box(x-89,y-15,178,110,glow);
     }
   }
@@ -1197,10 +1228,8 @@ function drawRoom(ctx, type, load, shirt, message, t, index, lightsOn, hair, fan
     path([[x-4,y-43],[x,y-46],[x+4,y-43]],'#512f2c',1.4);
   }else if(on)path([[x-4,y-45],[x,y-42],[x+4,y-45]],'#512f2c',1.4);
   else path([[x-3,y-44],[x+3,y-44]],'#512f2c',1.2);
-  if(!lightsOn){
-    const darkness=.47+.32*(1-sceneSky.brightness);
-    box(0,0,420,200,'rgba(11,21,39,'+darkness+')');
-  }
+  const darkness=(1-lamp)*(.33+.46*(1-light.ambient))+lamp*.09*(1-light.ambient);
+  box(0,0,420,200,'rgba(11,21,39,'+darkness+')');
   if(message){
     ctx.font='bold 16px system-ui,sans-serif';
     const width=ctx.measureText(message).width+20;
@@ -1248,11 +1277,13 @@ function drawScene(now=performance.now()) {
   const visualTime=wrapDay(calendarMinute);
   const dayIndex=Math.floor(calendarMinute/1440);
   const day=scheduleForDay(dayIndex);
-  const {night,brightness,arc,twilight,progress:sunProgress}=skyAt(lastLight,sceneSettings.clouds,visualTime,day);
+  const {night,arc,progress:sunProgress}=skyAt(lastLight,sceneSettings.clouds,visualTime,day);
+  const light=lightingAt(now);
+  const brightness=light.ambient;
   const tint=(dark,light,level=brightness)=>skyColor(dark,light,level);
   const phase=outdoorTime;
   const skyTime=night?phase:birdTime;
-  const cloud=sceneSettings.clouds/100;
+  const cloud=light.clouds;
   const activity=motion.matches?null:getSkyActivity(night,skyTime);
   const event=activity?.event;
   const progress=event?(skyTime-event.start)/event.duration:1;
@@ -1294,10 +1325,11 @@ function drawScene(now=performance.now()) {
 
   const sky=ctx.createLinearGradient(0,0,0,300);
   sky.addColorStop(0,tint('#0a1426','#23576e'));
-  sky.addColorStop(1,twilight>0?tint('#284051','#e1956b',twilight*.65):tint('#284051',arc<.40?'#da9779':'#91b3a4'));
+  const horizon=skyColor('#91b3a4','#e1956b',Math.max(0,1-arc/.48));
+  sky.addColorStop(1,skyColor('#284051',horizon,brightness));
   rect(0,0,1000,410,sky);
-  if(night){
-    ctx.globalAlpha=1-twilight*.68;
+  if(light.night>.01){
+    ctx.globalAlpha=light.night;
     for(let i=0;i<46;i++){
       const x=(i*83+24)%1000,y=(i*43+11)%162;
       oval(x,y,i%9===0?2:1,i%9===0?2:1,i%3===0?'#d2dcec':'#657f9a');
@@ -1309,7 +1341,7 @@ function drawScene(now=performance.now()) {
       drawMoon(ctx,x,y,24,phase);
     }
     ctx.globalAlpha=1;
-    if(progress<1){
+    if(night&&progress<1){
       const x=event.x+138*progress,y=event.y+51*progress;
       const tail=ctx.createLinearGradient(x-45,y-17,x,y);
       tail.addColorStop(0,'rgba(199,225,252,0)');tail.addColorStop(1,'#def0ff');
@@ -1318,10 +1350,13 @@ function drawScene(now=performance.now()) {
       oval(x,y,1.8,1.8,'#f1f8ff');
       ctx.globalAlpha=1;
     }
-  }else{
+  }
+  if(!night){
     const x=115+sunProgress*770,y=204-144*arc;
+    ctx.globalAlpha=1-light.night;
     glow(x,y,112,'rgba(255,194,118,.56)');
     oval(x,y,33,33,'#ffe0a0');oval(x-5,y-4,25,25,'#ffe9b8');
+    ctx.globalAlpha=1;
   }
   if(cloud>.04){
     ctx.globalAlpha=cloud*.87;
@@ -1507,14 +1542,19 @@ function drawScene(now=performance.now()) {
   text(sceneSettings.storage?Math.round(soc*100)+'%':'OFF',498,347,sceneSettings.storage&&soc>.70?'#132f34':'#e8f6f1',17);
 
   const base=tint('#344858','#728d7b'),edge=tint('#213847','#4c6d5d'),roof=tint('#413542','#926758');
-  const window=(x,y,w,h,on,screenLight=false)=>{
-    if(on&&night)glow(x+w/2,y+h/2,w*1.12,screenLight?'rgba(128,197,241,.21)':'rgba(255,197,105,.23)');
+  const window=(x,y,w,h,lamp,screenLight=0)=>{
+    const screen=screenLight*(1-lamp);
+    const halo=(lamp*.23+screen*.21)*(1-brightness);
+    if(halo>.01){
+      glow(x+w/2,y+h/2,w*1.12,'rgba(255,209,149,'+halo+')');
+    }
     rounded(x-3,y-3,w+6,h+6,2,'#233744');
-    rect(x,y,w,h,on?(screenLight?'#a1d3e9':'#ffdf92'):tint('#1c2f45','#445f68'));
-    const frame=on?(screenLight?'#74a9c2':'#e9b974'):'#304653';
+    const panel=skyColor(tint('#1c2f45','#445f68'),'#a1d3e9',screen);
+    rect(x,y,w,h,skyColor(panel,'#ffdf92',lamp));
+    const frame=skyColor(skyColor('#304653','#74a9c2',screen),'#e9b974',lamp);
     rect(x+w*.48,y,2,h,frame);rect(x,y+h*.51,w,2,frame);
   };
-  const lights=last.loads.map(load=>load.on);
+  const lights=light.lamps;
   if(mode==='home'){
     path([[792,329],[835,329],[865,372],[759,372]],tint('#43525c','#a38d70'));
     for(const [y,l,r] of [[342,782,844],[356,771,854]])path([[l,y],[r,y]],tint('#334550','#87775f'),1);
@@ -1531,7 +1571,7 @@ function drawScene(now=performance.now()) {
     }
     path([[693,212],[913,212],[952,194]],tint('#292f3e','#594b43'),4);
     window(735,232,38,27,lights[0]);window(846,232,38,27,lights[0]);
-    window(735,279,38,27,lights[0]);window(846,279,38,27,lights[0]||lights[3],!lights[0]&&lights[3]);
+    window(735,279,38,27,lights[0]);window(846,279,38,27,lights[0],lights[3]);
     rounded(791,268,43,59,3,tint('#233744','#455c51'));
     rect(798,275,29,52,tint('#2a404a','#52685c'));oval(820,303,2,2,'#a7a28a');
     rounded(786,326,52,5,2,tint('#485a64','#8d9178'));
@@ -1750,8 +1790,9 @@ motion.addEventListener('change',updateMotionPreference);
 updateMotionPreference();
 function animate(time){
   const skyMoving=!inside&&skyMotion?.duration&&time<skyMotion.start+skyMotion.duration;
-  if(last&&!document.hidden&&!motion.matches&&time-lastAnimationFrame>=(skyMoving?16:32)){
-    if(inside&&!roomAnimationPaused)drawRooms(time);
+  const lightMoving=lighting?.duration&&lastAnimationFrame<lighting.start+lighting.duration;
+  if(last&&!document.hidden&&!motion.matches&&time-lastAnimationFrame>=(skyMoving||lightMoving?16:32)){
+    if(inside&&(!roomAnimationPaused||lightMoving))drawRooms(time);
     if(!inside){
       const elapsed=Math.min(64,time-lastAnimationFrame);
       outdoorTime+=elapsed;
